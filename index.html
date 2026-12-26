@@ -629,7 +629,7 @@ body.viewer-mode #tableCards>.card{cursor:pointer}
 
 <div id="extensionAddModal" class="modal"><div class="box" style="max-width:560px">
   <div class="row"><h2 id="extensionAddTitle">延長追加</h2><button class="btn out small" onclick="closeModal('extensionAddModal')">閉じる</button></div>
-  <p class="muted">延長開始時間を設定してから延長を追加します。24:30まで延長可、時間入力は25:00まで表示できます。22:59まで1人5,000円 / 23:00〜25:00は営業終了まで1人6,000円、ハーフは半額です。</p>
+  <p class="muted">延長開始時間を設定してから延長を追加します。24:30まで延長可、時間入力は25:00まで表示できます。20:59まで1人4,000円 / 21:00〜22:59は1人5,000円 / 23:00〜25:00は営業終了まで1人6,000円、ハーフは半額です。</p>
   <input id="extensionAddTableId" type="hidden">
   <input id="extensionAddKind" type="hidden">
   <div class="grid3">
@@ -1255,9 +1255,12 @@ function extensionRateAt(dt,businessDate=state.businessDate){
   // 延長料金は営業日の時計で判定する。23:00〜営業終了25:00までは常に1名6,000円。
   // 24:00以降は通常のDateだと00:00/01:00になるため、必ず営業時計(24:30/25:00)へ変換する。
   let m=businessClockMinutesFromDate(dt,businessDate);
-  return (m>=23*60 && m<=25*60)?6000:5000;
+  return rate(Math.floor(m/60));
 }
-function extensionRateLabelAt(dt,businessDate=state.businessDate){return extensionRateAt(dt,businessDate)===6000?'23:00〜25:00 6,000円':'22:59まで 5,000円'}
+function extensionRateLabelAt(dt,businessDate=state.businessDate){
+  const unit=extensionRateAt(dt,businessDate);
+  return unit===4000?'20:59まで 4,000円':unit===5000?'21:00〜22:59 5,000円':'23:00〜25:00 6,000円';
+}
 function extensionStartAt(t){let started=t&&t.startedAt?new Date(t.startedAt):new Date();let service=Number(t&&t.serviceMinutes||BASIC_SET_MIN);return new Date(started.getTime()+service*60000)}
 function extensionPrice(kind,dt,guests,businessDate=state.businessDate){let base=extensionRateAt(dt,businessDate)*(Number(guests)||1);return kind==='half'?base/2:base}
 function extensionChargeAt(t){return extensionStartAt(t)}
@@ -4273,13 +4276,16 @@ function runPosSelfTests(){
   console.assert(calc(testTable).nomination===4000,'指名料金は延長ごとに加算');
   console.assert(calc(testTable).jounai===0,'場内料金は場内カウント記録から計算');let jt={guests:1,nominations:[],jounai:[],jounaiCounts:{},dohan:[],after:[],items:[],startedAt:new Date().toISOString(),payment:'cash'};jt.items.push({type:'extension',price:3000,qty:1});jt.jounai=['c2'];addJounaiCharge(jt,'c2',1);console.assert(calc(jt).jounai===1000,'延長後に追加した場内は過去分へ遡らず1回分');addJounaiCharge(jt,'c2',1);console.assert(calc(jt).jounai===2000,'場内追加後の次延長で1回分ずつ増える');
   console.assert(calc(testTable).single===4000,'シングルチャージは延長ごとに加算');
-  console.assert(extensionRateAt(parseBusinessDT('2026-05-23','22:59'),'2026-05-23')===5000,'延長料金は22:59まで5000円');
+  console.assert(extensionPrice('full',parseBusinessDT('2026-05-23','20:50'),1,'2026-05-23')===4000,'延長開始20:50は4000円');
+  console.assert(extensionPrice('half',parseBusinessDT('2026-05-23','20:59'),2,'2026-05-23')===4000,'20:59ハーフ2名は4000円');
+  console.assert(extensionPrice('full',parseBusinessDT('2026-05-23','21:00'),1,'2026-05-23')===5000,'延長開始21:00は5000円');
+  console.assert(extensionRateAt(parseBusinessDT('2026-05-23','22:59'),'2026-05-23')===5000,'延長料金は21:00〜22:59は5000円');
   console.assert(extensionRateAt(parseBusinessDT('2026-05-23','23:00'),'2026-05-23')===6000,'延長料金は23:00から6000円');
   console.assert(extensionRateAt(parseBusinessDT('2026-05-23','24:30'),'2026-05-23')===6000,'延長料金は24:30でも6000円');
   console.assert(extensionRateAt(parseBusinessDT('2026-05-23','25:00'),'2026-05-23')===6000,'延長料金は25:00まで6000円');
   console.assert(time10Options('26:00',26).includes('26:00'),'退勤時間は26:00まで選択可能');
   console.assert(normalizeTimeValue('26:30','floor',26)==='26:00','退勤時間は26:00を上限にする');
-  console.assert(extensionRateAt(parseBusinessDT('2026-05-23','22:59'),'2026-05-23')/2===2500,'ハーフ料金は22:59まで2500円');
+  console.assert(extensionRateAt(parseBusinessDT('2026-05-23','22:59'),'2026-05-23')/2===2500,'ハーフ料金は21:00〜22:59は2500円');
   console.assert(extensionRateAt(parseBusinessDT('2026-05-23','23:00'),'2026-05-23')/2===3000,'ハーフ料金は23:00から3000円');
   console.assert(extensionPrice('full',parseBusinessDT('2026-05-23','22:59'),1,'2026-05-23')===5000,'延長開始22:59は5000円');
   console.assert(extensionPrice('full',parseBusinessDT('2026-05-23','23:00'),1,'2026-05-23')===6000,'延長開始23:00は6000円');
