@@ -598,13 +598,14 @@ body.viewer-mode #tableCards>.card{cursor:pointer}
 <div id="businessDayModal" class="modal"><div class="box" style="max-width:560px">
   <div class="row"><h2 id="businessDayTitle">営業日</h2><button class="btn out small" onclick="closeModal('businessDayModal')">閉じる</button></div>
   <p class="muted" id="businessDayText"></p>
+  <div id="pausedBusinessList" class="row" style="margin-bottom:10px;flex-wrap:wrap"></div>
   <div class="grid2">
     <div><label>営業日</label><input id="businessDayInput" type="date"></div>
     <div><label>&nbsp;</label><button class="btn ok" id="businessDayConfirmBtn">確定</button></div>
   </div>
 </div></div>
 <div id="historyPassModal" class="modal"><div class="box" style="max-width:420px"><div class="row"><h2>履歴パスワード</h2><button class="btn out small" onclick="closeModal('historyPassModal')">閉じる</button></div><p class="muted">履歴一覧を見るには専用パスワードを入力してください。</p><input id="historyPassInput" type="password" autocomplete="current-password" placeholder="パスワード" onkeydown="if(event.key==='Enter')unlockHistory()"><button class="btn" style="margin-top:10px;width:100%" onclick="unlockHistory()">履歴を開く</button><div id="historyPassError" style="color:#dc2626;font-weight:900;margin-top:8px;min-height:20px"></div></div></div>
-<div id="startModal" class="modal"><div class="box"><div class="row"><h2 id="startTitle">入卓設定</h2><button class="btn out small" onclick="closeModal('startModal')">閉じる</button></div><div class="grid4"><div><label>開始</label><input id="stTime" type="hidden"><div id="stTimePicker"></div></div><div><label>人数</label><input id="stGuests" type="number" min="1" value="1"></div><div><label>支払い</label><select id="stPay"><option value="cash">現金</option><option value="card">カード</option></select></div><div><label>メモ</label><input id="stNote"></div></div><h3>指名</h3><div class="grid4" id="stNom"></div><h3>同伴</h3><div class="grid4" id="stDohan"></div><h3>場内</h3><div class="grid4" id="stJounai"></div><h3>アフター</h3><div class="grid4" id="stAfter"></div><button class="btn ok" style="margin-top:12px;width:100%" onclick="startConfirm()">スタート</button></div></div>
+<div id="startModal" class="modal"><div class="box"><div class="row"><h2 id="startTitle">入卓設定</h2><button type="button" class="btn out small" onclick="discardEntryDraft()">下書き消去</button><button class="btn out small" onclick="closeModal('startModal');renderTables()">閉じる</button></div><div class="grid4"><div><label>開始</label><input id="stTime" type="hidden"><div id="stTimePicker"></div></div><div><label>人数</label><input id="stGuests" type="number" min="1" value="1"></div><div><label>支払い</label><select id="stPay"><option value="cash">現金</option><option value="card">カード</option></select></div><div><label>メモ</label><input id="stNote"></div></div><h3>指名</h3><div class="grid4" id="stNom"></div><h3>同伴</h3><div class="grid4" id="stDohan"></div><h3>場内</h3><div class="grid4" id="stJounai"></div><h3>アフター</h3><div class="grid4" id="stAfter"></div><button class="btn ok" style="margin-top:12px;width:100%" onclick="startConfirm()">スタート</button></div></div>
 
 <div id="timeEditModal" class="modal"><div class="box" style="max-width:560px">
   <div class="row"><h2 id="timeEditTitle">卓時間修正</h2><button class="btn out small" onclick="closeModal('timeEditModal')">閉じる</button></div>
@@ -944,9 +945,9 @@ function pruneBackupHistory(max=20){
   // localStorageには重いsnapshot(data)を保存しない。実データはダウンロードJSONに保存する。
   state.backups=state.backups.slice(0,max).map(compactBackupMeta);
 }
-function stateForLocalStorage(){
-  const st={...state};
-  st.backups=(Array.isArray(state.backups)?state.backups:[]).slice(0,20).map(compactBackupMeta);
+function stateForLocalStorage(source=state){
+  const st={...source};
+  st.backups=(Array.isArray(source.backups)?source.backups:[]).slice(0,20).map(compactBackupMeta);
   return st;
 }
 function emergencyShrinkForStorage(){
@@ -954,6 +955,7 @@ function emergencyShrinkForStorage(){
   state.backups=[];
 }
 function save(){
+  if(switchingDay)return;
   state.businessStatus=state.businessOpen?'open':'closed';
   if(localStorage.getItem(STORAGE_MODE_KEY)==='idb'){
     if(!idbHydrated)return;
@@ -1022,6 +1024,7 @@ function cloudStatePayload(cfg=getCloudConfig()){
 // キャスト・売上・締め・営業履歴・稼働卓など、実運用データが1つでもあれば「実データあり」と判定する。
 function hasMeaningfulPosData(src){
   if(!src||typeof src!=='object')return false;
+  if(src.pausedDays&&Object.keys(src.pausedDays).length)return true;
   const arrayKeys=['casts','sales','expenses','cashFlows','closings','orderDeleteLogs','businessSheets','unpaids','manualClosingSheets','manualClosingDaySheets','visitorEntries','migrationArchive'];
   if(arrayKeys.some(k=>Array.isArray(src[k])&&src[k].length>0))return true;
   if(Array.isArray(src.tables)&&src.tables.some(t=>{
@@ -1059,7 +1062,7 @@ async function autoCloudSave(json,sig){
   }catch(e){setCloudStatus('自動同期エラー: '+(e.message||e),true)}finally{autoSyncBusy=false;if(pendingAutoSave){const n=pendingAutoSave;pendingAutoSave=null;setTimeout(()=>autoCloudSave(n.json,n.sig),100)}}
 }
 async function pollCloudChanges(){
-  if(autoSyncBusy||applyingRemoteState||!isAutoSyncEnabled()||document.hidden)return;
+  if(switchingDay||autoSyncBusy||applyingRemoteState||!isAutoSyncEnabled()||document.hidden)return;
   const cfg=getCloudConfig();if(!cloudConfigReady(cfg))return;autoSyncBusy=true;
   try{
     const r=await fetch(buildCloudEndpoint(cfg),{method:'GET'});const text=await r.text();if(!r.ok)throw new Error('HTTP '+r.status+' '+text);const data=text?JSON.parse(text):null;
@@ -1072,6 +1075,7 @@ async function pollCloudChanges(){
     cloudHydrated=true;cloudWriteEnabled=true;
     if(remoteSig===localSig){lastLocalStateSig=localSig;lastRemoteSignature=remoteSig;lastRemoteRevision=Math.max(lastRemoteRevision,remoteRev);return;}
     if(remoteRev<=lastRemoteRevision&&lastRemoteRevision>0)return;
+    if(switchingDay)return;
     applyingRemoteState=true;state=normalizeSyncedState(data.state);await persistSyncedState();lastLocalStateSig=simpleHash(JSON.stringify(stateForLocalStorage()));lastRemoteSignature=remoteSig;lastRemoteRevision=remoteRev;localStorage.setItem(CLOUD_KEY,JSON.stringify({...cfg,lastSyncAt:Date.now(),lastAction:'auto-load'}));applyingRemoteState=false;render();setCloudStatus('自動同期中\n他端末の変更を反映: '+new Date().toLocaleString()+'\n送信元: '+(data.device||'-'));
   }catch(e){setCloudStatus('自動同期エラー: '+(e.message||e),true)}finally{applyingRemoteState=false;autoSyncBusy=false}
 }
@@ -1242,7 +1246,7 @@ function uuid(){return crypto.randomUUID?crypto.randomUUID():String(Date.now()+M
 function parseDT(date,t){t=String(t||'00:00');let parts=t.split(':').map(Number);let h=parts[0]||0,m=parts[1]||0,d=new Date(date+'T00:00:00');if(h>=24){d.setDate(d.getDate()+Math.floor(h/24));h=h%24;}d.setHours(h,m,0,0);if(parts[0]<6)d.setDate(d.getDate()+1);return d}
 function rawMins(s,e=new Date()){if(!s)return 0;return Math.floor((e-new Date(s))/60000)}
 function mins(s,e=new Date()){if(!s)return 0;return Math.max(0,rawMins(s,e))}
-function repairActiveTableTimes(){state.tables=(state.tables||[]).map(t=>{if(!t||t.status!=='busy'||!t.startedAt)return t;let d=new Date(t.startedAt),elapsed=rawMins(t.startedAt,new Date());if(d.getHours()<6&&elapsed>720){d.setDate(d.getDate()+1);return {...t,startedAt:d.toISOString()}}return t})}
+function repairActiveTableTimes(){state.tables=(state.tables||[]).map(t=>{if(!t||t.status!=='busy'||!t.startedAt)return t;let d=new Date(t.startedAt),elapsed=rawMins(t.startedAt,new Date());if(d.getHours()<6&&dateKey(d)===state.businessDate&&elapsed>720){d.setDate(d.getDate()+1);return {...t,startedAt:d.toISOString()}}return t})}
 function round10(m){let b=Math.floor(m/10)*10,r=m%10;return r>=5?b+10:b}
 function dur(m){m=round10(m);return m?`${Math.floor(m/60)}:${String(m%60).padStart(2,'0')}`:'0'}
 function rate(h){if(h>=23||h<5)return 6000;if(h>=21)return 5000;return 4000}
@@ -1418,10 +1422,13 @@ function createAutoBackup(reason='auto'){
 async function endBusinessDay(){if(isViewer)return;
   let busy=(state.tables||[]).filter(t=>t.status==='busy').length;
   let msg=`${state.businessDate} の営業を終了します。\n全データを保存して、卓は空席に戻します。`;
+  const drafts=state.tables.filter(t=>t.entryDraft).length;
+  if(drafts)msg+='\n入力途中の入卓設定が'+drafts+'卓あります。終了すると下書きを再開できません。';
   if(busy) msg+=`\n\n未会計の稼働卓が ${busy} 卓あります。卓状態も保存されます。`;
   if(!confirm(msg)) return;
   snapshotBusinessDay(state.businessDate);
   createAutoBackup('営業終了');
+  if(state.pausedDays)delete state.pausedDays[state.businessDate];
   state.closedBusinessDate=state.businessDate;
   state.businessOpen=false;
   state.tables=TABLES.map(emptyTable);
@@ -1431,66 +1438,60 @@ async function endBusinessDay(){if(isViewer)return;
   alert(`${state.closedBusinessDate} の営業を保存して終了しました。バックアップも作成しました。次は「営業開始」で次営業日のシートを作成してください。`);
   render();
 }
-function startBusinessDay(){if(isViewer)return;
-  let suggested=nextBusinessDate();
-  businessDayTitle.textContent='営業開始';
-  businessDayText.textContent='新しい営業日シートを作成します。通常は前回営業日の翌日が自動入力されます。';
-  businessDayInput.value=suggested;
+var switchingDay;
+function startBusinessDay(){
+  if(isViewer||switchingDay)return;
+  businessDayTitle.textContent='営業開始・再開';
+  businessDayText.textContent='日付を切り替えると今の営業を自動保存します。未終了の日を選ぶと続きから再開します。';
+  businessDayInput.value=nextBusinessDate();
   businessDayConfirmBtn.onclick=confirmStartBusinessDay;
-  openModal('businessDayModal');
-}
-function openPastBusinessInput(){
-  businessDayTitle.textContent='過去営業入力';
-  businessDayText.textContent='前日など、指定した営業日としてあとから入力します。入力した会計・出退勤・未収・伝票は、この営業日の週間表・月間表・利益率・履歴へ反映されます。';
-  businessDayInput.value=state.closedBusinessDate||state.businessDate||dateKey(new Date());
-  businessDayConfirmBtn.onclick=confirmPastBusinessInput;
-  openModal('businessDayModal');
-}
-function confirmPastBusinessInput(){
-  let d=businessDayInput.value||dateKey(new Date());
-  if(!d)return alert('営業日を選択してください');
-  if(state.businessOpen && state.businessDate!==d){
-    let busy=(state.tables||[]).some(t=>t.status==='busy');
-    let has=currentDayHasData(state.businessDate);
-    if(busy||has){
-      if(!confirm(`現在の営業日 ${state.businessDate} を保存して、${d} の過去営業入力へ切り替えますか？`)) return;
-      snapshotBusinessDay(state.businessDate);
-      createAutoBackup('過去営業入力切替');
-      state.closedBusinessDate=state.businessDate;
-    }
+  const list=document.getElementById('pausedBusinessList');
+  list.replaceChildren();
+  for(const d of Object.keys(state.pausedDays||{}).sort().reverse()){
+    const b=document.createElement('button');
+    b.className='btn blue small';
+    const count=(state.pausedDays[d]?.tables||[]).filter(t=>t.status==='busy'||t.entryDraft).length;
+    b.textContent=d+' を再開'+(count?'（入力中 '+count+'卓）':'');
+    b.onclick=()=>{if(!switchingDay){businessDayInput.value=d;confirmStartBusinessDay()}};
+    list.appendChild(b);
   }
-  state.businessDate=d;
-  state.businessStartedAt=new Date().toISOString();
-  state.businessOpen=true;
-  state.pastBusinessInput=true;
-  state.tables=TABLES.map(emptyTable);
-  active='A1';
-  closeModal('businessDayModal');
-  save();
-  alert(`${d} の過去営業入力を開始しました。画面上部に「過去営業入力中」と表示されます。`);
-  render();
+  openModal('businessDayModal');
+}
+function openPastBusinessInput(){startBusinessDay()}
+function confirmPastBusinessInput(){return confirmStartBusinessDay()}
+
+// 会計・勤怠等は既存の日付別データを共有。未会計の卓と営業ごとの表示条件だけを退避する。
+function prepareBusinessDay(src,d,selected){
+  const pausedDays={...src.pausedDays};
+  const resume=pausedDays[d];
+  if(src.businessOpen && src.businessDate===d)return src;
+  if(!resume && (src.closedBusinessDate===d || (src.businessSheets||[]).some(x=>x.businessDate===d))){
+    throw Error(d+' は営業終了済みです。履歴から確認してください。');
+  }
+  if(resume && !Array.isArray(resume.tables))throw Error('保存した卓を読み込めません。切り替えを中止しました。');
+  if(src.businessOpen){
+    pausedDays[src.businessDate]={
+      tables:src.tables,selected,started:src.businessStartedAt||'',reset:src.manageResetAt||'',
+      past:!!src.pastBusinessInput
+    };
+  }else if(src.tables.some(t=>t.status==='busy'||t.entryDraft)){
+    throw Error('営業終了後の未会計卓または下書きがあります。会計を確認してください。');
+  }
+  delete pausedDays[d];
+  const existing=src.casts.some(c=>c.logs?.[d]) ||
+    ['sales','expenses','cashFlows','closings','manualClosingSheets','manualClosingDaySheets','unpaids']
+      .some(k=>(src[k]||[]).some(x=>x.businessDate===d));
+  const started=resume?resume.started:(existing?'':new Date().toISOString());
+  const casts=src.casts.map(c=>{
+    const l=c.logs?.[d];
+    const on=l && !l.absent && l.in && l.in!=='休み' && !l.out;
+    return {...c,status:on?'on':'off'};
+  });
+  return {...src,pausedDays,casts,businessDate:d,businessOpen:true,businessStatus:'open',
+    businessStartedAt:started,manageResetAt:resume?resume.reset:started,pastBusinessInput:!!resume?.past,
+    tables:resume?resume.tables:TABLES.map(emptyTable)};
 }
 
-function resetWorkingDataForBusinessStart(d){
-  // 営業開始時の当日作業データだけを初期化する。
-  // キャスト登録・設定・履歴(state.businessSheets)・バックアップ(state.backups)は残す。
-  state.sales=(state.sales||[]).filter(x=>x.businessDate!==d);
-  state.expenses=(state.expenses||[]).filter(x=>x.businessDate!==d);
-  state.cashFlows=(state.cashFlows||[]).filter(x=>x.businessDate!==d);
-  state.closings=(state.closings||[]).filter(x=>x.businessDate!==d);
-  state.manualClosingSheets=(state.manualClosingSheets||[]).filter(x=>x.businessDate!==d);
-  state.manualClosingDaySheets=(state.manualClosingDaySheets||[]).filter(x=>x.businessDate!==d);
-  state.orderDeleteLogs=(state.orderDeleteLogs||[]).filter(x=>x.businessDate!==d);
-  state.unpaids=(state.unpaids||[]).filter(x=>x.businessDate!==d);
-  (state.casts||[]).forEach(c=>{
-    c.logs=c.logs||{};
-    // 営業開始ボタンを押した営業日の出退勤表示は必ず 00:00 / 00:00 / 勤務時間0 に戻す。
-    // キャスト登録情報そのものは残す。
-    c.logs[d]={in:'00:00',out:'00:00',absent:false,status:'',_zeroReset:true,_sessionStartAt:state.businessStartedAt||'',_updatedAt:new Date().toISOString()};
-    delete c.in; delete c.out; delete c.clockIn; delete c.clockOut;
-    c.status='off';
-  });
-}
 function clearBusinessStartDisplayAreas(){
   if(window.manageSummary) manageSummary.innerHTML=cardStat('売上',0)+cardStat('人件費',0)+cardStat('バック',0)+cardStat('給与合計',0)+cardStat('仕入れ支出',0)+cardStat('純利益',0);
   if(window.expenseRows) expenseRows.innerHTML='';
@@ -1500,32 +1501,52 @@ function clearBusinessStartDisplayAreas(){
   if(window.profitArea) profitArea.innerHTML='';
 }
 
-function confirmStartBusinessDay(){
-  let d=businessDayInput.value||nextBusinessDate();
-  if(currentDayHasData(state.businessDate) && state.businessOpen){
-    if(!confirm(`現在の営業日 ${state.businessDate} に未終了データがあります。保存してから ${d} を開始しますか？`)) return;
-    snapshotBusinessDay(state.businessDate);
-    state.closedBusinessDate=state.businessDate;
+async function confirmStartBusinessDay(){
+  if(isViewer||switchingDay)return;
+  const d=businessDayInput.value;
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(d))return alert('営業日を選択してください');
+  if(!idbHydrated||applyingRemoteState)return alert('データの読み込み中です。少し待ってください。');
+  const resume=state.pausedDays?.[d];
+  switchingDay=true;
+  businessDayConfirmBtn.disabled=true;
+  const modal=document.getElementById('businessDayModal');
+  modal.inert=true;
+  try{
+    recoverCastRegistryIfMissing();
+    const next=prepareBusinessDay(state,d,active);
+    if(next===state){closeModal('businessDayModal');return}
+    // 切替先と退避した営業を同じレコードに保存。失敗時は切替前の画面に留まる。
+    const snapshot=stateForLocalStorage(next);
+    if(localStorage.getItem(STORAGE_MODE_KEY)==='idb'){
+      await idbWriteState(snapshot);
+    }else{
+      try{localStorage.setItem(KEY,JSON.stringify(snapshot))}
+      catch(err){
+        await idbWriteState(snapshot);
+        localStorage.setItem(STORAGE_MODE_KEY,'idb');
+        localStorage.removeItem(KEY);
+      }
+    }
+    state=next;
+    active=state.tables.some(t=>t.id===resume?.selected)?resume.selected:'A1';
+  }catch(err){
+    alert('営業日を切り替えられませんでした。'+err.message);
+    return;
+  }finally{
+    switchingDay=false;
+    modal.inert=false;
+    businessDayConfirmBtn.disabled=false;
   }
-  state.businessDate=d;
-  state.businessOpen=true;
-  state.businessStartedAt=new Date().toISOString();
-  state.manageResetAt=state.businessStartedAt;
-  state.pastBusinessInput=false;
-  recoverCastRegistryIfMissing();
-  resetWorkingDataForBusinessStart(d);
-  state.tables=TABLES.map(emptyTable);
-  active='A1';
   closeModal('businessDayModal');
-  if(window.weekDate) weekDate.value=d;
+  if(window.weekDate)weekDate.value=d;
   clearBusinessStartDisplayAreas();
-  save();
-  render();
-  alert(`${d} の営業を開始しました。キャスト欄・管理欄を0に戻しました。`);
+  if(resume)openScreen('tables');else render();
+  alert(d+(resume?' の営業を再開しました。':' の営業を開始しました。'));
 }
-function renderTables(){tableCards.innerHTML=state.tables.map(t=>{let c=calc(t,now);return `<div class="card" onclick="active='${t.id}';renderTables()"><div class="row"><div class="table-name">${t.id}</div><span class="${timeBadge(t,now)}">${t.status==='busy'?'残り'+remain(t,now)+'分':'空席'}</span></div><div class="grid2" style="margin:10px 0"><div class="info"><b>人数</b><span>${t.guests}名</span></div><div class="info"><b>時間</b><span>${t.startedAt?mins(t.startedAt,now)+'分 / 残り'+remain(t,now)+'分':'-'}</span></div><div class="info"><b>支払</b><span>${t.payment==='card'?'カード':'現金'}</span></div><div class="info"><b>金額</b><span>${t.status==='busy'?yen(c.total):'-'}</span></div></div>${t.status==='busy'?`<button class="btn out" onclick="event.stopPropagation();openCheckout('${t.id}')">会計</button>`:`<button class="btn" onclick="event.stopPropagation();openStart('${t.id}')">入卓</button>`}</div>`}).join('');
+
+function renderTables(){tableCards.innerHTML=state.tables.map(t=>{let c=calc(t,now);return `<div class="card" onclick="active='${t.id}';renderTables()"><div class="row"><div class="table-name">${t.id}</div><span class="${timeBadge(t,now)}">${t.status==='busy'?'残り'+remain(t,now)+'分':t.entryDraft?'入卓入力中':'空席'}</span></div><div class="grid2" style="margin:10px 0"><div class="info"><b>人数</b><span>${t.guests}名</span></div><div class="info"><b>時間</b><span>${t.startedAt?mins(t.startedAt,now)+'分 / 残り'+remain(t,now)+'分':'-'}</span></div><div class="info"><b>支払</b><span>${t.payment==='card'?'カード':'現金'}</span></div><div class="info"><b>金額</b><span>${t.status==='busy'?yen(c.total):'-'}</span></div></div>${t.status==='busy'?`<button class="btn out" onclick="event.stopPropagation();openCheckout('${t.id}')">会計</button>`:`<button class="btn" onclick="event.stopPropagation();openStart('${t.id}')">入卓</button>`}</div>`}).join('');
 let t=state.tables.find(x=>x.id===active)||state.tables[0], c=calc(t,now);
-tablePanel.innerHTML=`<div class="row"><h2>${t.id}</h2><span class="${timeBadge(t,now)}">${t.status==='busy'?'残り'+remain(t,now)+'分':'空席'}</span></div>`+(t.status!=='busy'?`<button class="btn" style="width:100%;padding:18px" onclick="openStart('${t.id}')">入卓設定</button>`:`<div class="grid3"><div class="info"><b>セット</b><span>基本60分</span></div><div class="info"><b>残り</b><span>${remain(t,now)}分</span></div><div class="info"><b>延長</b><span>無制限</span></div></div><div class="grid2" style="margin-top:10px"><button class="btn warn" onclick="openExtensionAdd('${t.id}','half')">ハーフ延長30分</button><button class="btn blue" onclick="openExtensionAdd('${t.id}','full')">フル延長60分</button></div><button class="btn out" style="margin-top:10px;width:100%" onclick="openTimeEdit('${t.id}')">時間を修正</button><div class="grid3" style="margin-top:10px"><div><label>人数</label><input type="number" min="1" value="${t.guests}" onchange="updateTable('${t.id}',{guests:+this.value||1})"></div><div><label>一人分セット料金</label><input type="number" min="0" value="${baseSeatUnit(t)}" onchange="updateTableSetPriceInline('${t.id}',this.value)"><div class="muted" style="font-size:11px;margin-top:4px">合計 ${yen(baseSeat(t))}</div></div><div><label>支払</label><select onchange="updateTable('${t.id}',{payment:this.value})"><option value="cash" ${t.payment==='cash'?'selected':''}>現金</option><option value="card" ${t.payment==='card'?'selected':''}>カード</option></select></div></div><div class="grid3" style="margin-top:10px"><button class="btn" onclick="castDrink('${t.id}')">ドリンク</button><button class="btn out" onclick="simple('${t.id}','beer','ビール',1000)">ビール</button><button class="btn out" onclick="shot('${t.id}')">ショット</button><button class="btn out" onclick="wheel('${t.id}')">テキカン</button><button class="btn out" onclick="champ('${t.id}')">シャンパン</button><button class="btn out" onclick="ops('${t.id}')">指名/同伴</button><button class="btn warn" onclick="openPrepay('${t.id}')">一部入金</button><button class="btn out" onclick="openMove('${t.id}')">卓移動</button><button class="btn out" onclick="openMerge('${t.id}')">卓合体</button></div><div class="section">指名・同伴 追加</div><div class="grid4" style="margin-top:10px"><button class="btn blue" onclick="opCategory('${t.id}','nominations','指名')">指名追加</button><button class="btn blue" onclick="opCategory('${t.id}','dohan','同伴')">同伴追加</button><button class="btn blue" onclick="opCategory('${t.id}','jounai','場内')">場内追加</button><button class="btn blue" onclick="opCategory('${t.id}','after','アフター')">アフター追加</button></div><div class="section">明細</div>${details(t,c)}<div class="grid3" style="margin-top:10px"><button class="btn out" onclick="printReceipt('${t.id}')">伝票発行</button><button class="btn bad" onclick="resetTable('${t.id}')">リセット</button><button class="btn ok" onclick="openCheckout('${t.id}')">会計完了</button></div>`)
+tablePanel.innerHTML=`<div class="row"><h2>${t.id}</h2><span class="${timeBadge(t,now)}">${t.status==='busy'?'残り'+remain(t,now)+'分':'空席'}</span></div>`+(t.status!=='busy'?`<button class="btn" style="width:100%;padding:18px" onclick="openStart('${t.id}')">${t.entryDraft?'入卓設定の続き':'入卓設定'}</button>`:`<div class="grid3"><div class="info"><b>セット</b><span>基本60分</span></div><div class="info"><b>残り</b><span>${remain(t,now)}分</span></div><div class="info"><b>延長</b><span>無制限</span></div></div><div class="grid2" style="margin-top:10px"><button class="btn warn" onclick="openExtensionAdd('${t.id}','half')">ハーフ延長30分</button><button class="btn blue" onclick="openExtensionAdd('${t.id}','full')">フル延長60分</button></div><button class="btn out" style="margin-top:10px;width:100%" onclick="openTimeEdit('${t.id}')">時間を修正</button><div class="grid3" style="margin-top:10px"><div><label>人数</label><input type="number" min="1" value="${t.guests}" onchange="updateTable('${t.id}',{guests:+this.value||1})"></div><div><label>一人分セット料金</label><input type="number" min="0" value="${baseSeatUnit(t)}" onchange="updateTableSetPriceInline('${t.id}',this.value)"><div class="muted" style="font-size:11px;margin-top:4px">合計 ${yen(baseSeat(t))}</div></div><div><label>支払</label><select onchange="updateTable('${t.id}',{payment:this.value})"><option value="cash" ${t.payment==='cash'?'selected':''}>現金</option><option value="card" ${t.payment==='card'?'selected':''}>カード</option></select></div></div><div class="grid3" style="margin-top:10px"><button class="btn" onclick="castDrink('${t.id}')">ドリンク</button><button class="btn out" onclick="simple('${t.id}','beer','ビール',1000)">ビール</button><button class="btn out" onclick="shot('${t.id}')">ショット</button><button class="btn out" onclick="wheel('${t.id}')">テキカン</button><button class="btn out" onclick="champ('${t.id}')">シャンパン</button><button class="btn out" onclick="ops('${t.id}')">指名/同伴</button><button class="btn warn" onclick="openPrepay('${t.id}')">一部入金</button><button class="btn out" onclick="openMove('${t.id}')">卓移動</button><button class="btn out" onclick="openMerge('${t.id}')">卓合体</button></div><div class="section">指名・同伴 追加</div><div class="grid4" style="margin-top:10px"><button class="btn blue" onclick="opCategory('${t.id}','nominations','指名')">指名追加</button><button class="btn blue" onclick="opCategory('${t.id}','dohan','同伴')">同伴追加</button><button class="btn blue" onclick="opCategory('${t.id}','jounai','場内')">場内追加</button><button class="btn blue" onclick="opCategory('${t.id}','after','アフター')">アフター追加</button></div><div class="section">明細</div>${details(t,c)}<div class="grid3" style="margin-top:10px"><button class="btn out" onclick="printReceipt('${t.id}')">伝票発行</button><button class="btn bad" onclick="resetTable('${t.id}')">リセット</button><button class="btn ok" onclick="openCheckout('${t.id}')">会計完了</button></div>`)
 }
 function groupedCastCounts(arr){
   let map={};
@@ -1791,7 +1812,41 @@ function updateTableSetPriceInline(id,value){
   render();
 }
 
-function openStart(id){if(isViewer)return;startId=id;startTitle.textContent=id+' 入卓設定';setTimeInput('stTime',businessTime10(now,state.businessDate,'ceil',25),25);stGuests.value=1;stPay.value='cash';stNote.value='';['stNom','stDohan','stJounai','stAfter'].forEach(x=>document.getElementById(x).innerHTML=activeCasts().map(c=>`<button class="btn out" data-id="${c.id}" onclick="this.classList.toggle('out');this.classList.toggle('ok')">${c.name}</button>`).join('')||'<div class="muted">表示中キャスト未登録</div>');openModal('startModal')}
+function openStart(id){if(isViewer)return;startId=id;startTitle.textContent=id+' 入卓設定';setTimeInput('stTime',businessTime10(now,state.businessDate,'ceil',25),25);stGuests.value=1;stPay.value='cash';stNote.value='';['stNom','stDohan','stJounai','stAfter'].forEach(x=>document.getElementById(x).innerHTML=activeCasts().map(c=>`<button class="btn out" data-id="${c.id}" onclick="this.classList.toggle('out');this.classList.toggle('ok')">${c.name}</button>`).join('')||'<div class="muted">表示中キャスト未登録</div>');restoreEntryDraft(id);openModal('startModal')}
+function restoreEntryDraft(id){
+  const draft=state.tables.find(t=>t.id===id)?.entryDraft;
+  if(!draft)return;
+  setTimeInput('stTime',draft.time,25);
+  stGuests.value=draft.guests;
+  stPay.value=draft.payment;
+  stNote.value=draft.note;
+  for(const key of ['stNom','stDohan','stJounai','stAfter']){
+    document.getElementById(key).querySelectorAll('button[data-id]').forEach(b=>{
+      const selected=draft[key]?.includes(b.dataset.id)||false;
+      b.classList.toggle('ok',selected);
+      b.classList.toggle('out',!selected);
+    });
+  }
+}
+function storeEntryDraft(){
+  if(isViewer||switchingDay||!document.getElementById('startModal').classList.contains('show'))return;
+  const t=state.tables.find(x=>x.id===startId);
+  if(!t||t.status!=='empty')return;
+  t.entryDraft={time:stTime.value,guests:stGuests.value,payment:stPay.value,note:stNote.value,
+    stNom:ids('stNom'),stDohan:ids('stDohan'),stJounai:ids('stJounai'),stAfter:ids('stAfter')};
+  save();
+}
+function discardEntryDraft(){
+  const t=state.tables.find(x=>x.id===startId);
+  if(isViewer||!t?.entryDraft||!confirm('この卓の入卓設定の下書きを消去しますか？'))return;
+  delete t.entryDraft;openStart(startId);render();
+}
+for(const event of ['input','change','click']){
+  document.getElementById('startModal').addEventListener(event,e=>{
+    if(event==='click'&&!e.target.closest('button[data-id],#stTimePicker button'))return;
+    storeEntryDraft();
+  });
+}
 function ids(id){return[...document.getElementById(id).querySelectorAll('button.ok')].map(b=>b.dataset.id)}
 function startConfirm(){if(isViewer)return;let stJ=ids('stJounai'),jc={};stJ.forEach(cid=>jc[cid]=1);state.tables=state.tables.map(t=>t.id===startId?{...emptyTable(t.id),status:'busy',startedAt:parseBusinessDT(state.businessDate,stTime.value).toISOString(),serviceMinutes:BASIC_SET_MIN,guests:+stGuests.value||1,payment:stPay.value,note:stNote.value,nominations:ids('stNom'),dohan:ids('stDohan'),jounai:stJ,jounaiCounts:jc,after:ids('stAfter')}:t);closeModal('startModal');render()}
 
