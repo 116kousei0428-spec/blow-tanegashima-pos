@@ -2675,7 +2675,7 @@ function makeMonthly(){
   let dates=monthDays(ym+'-01');
   let rows=dates.map(d=>{let s=daySum(d);return `<tr><td>${d}</td><td class="right">${yen(s.sales)}</td><td class="right">${yen(s.labor)}</td><td class="right">${yen(s.back)}</td><td class="right">${yen(s.payroll)}</td><td class="right">${yen(s.expenses)}</td><td class="right">${yen(s.profit)}</td></tr>`}).join('');
   let total=dates.reduce((a,d)=>{let s=daySum(d);a.sales+=s.sales;a.labor+=s.labor;a.back+=s.back;a.payroll+=s.payroll;a.expenses+=s.expenses;a.profit+=s.profit;return a},{sales:0,labor:0,back:0,payroll:0,expenses:0,profit:0});
-  closingArea.innerHTML=`<div class="card"><div class="row"><h2>月締め票 ${ym}</h2><button class="btn blue no-print" onclick="screenshotElement('closingArea')">保存（A4横）</button><button class="btn out no-print" onclick="printElement('closingArea')">締め票印刷（A4横）</button></div><div class="scroll"><table><thead><tr><th>日付</th><th class="right">売上</th><th class="right">人件費</th><th class="right">バック</th><th class="right">給与合計</th><th class="right">仕入れ支出</th><th class="right">純利益</th></tr></thead><tbody>${rows}<tr><th>合計</th><th class="right">${yen(total.sales)}</th><th class="right">${yen(total.labor)}</th><th class="right">${yen(total.back)}</th><th class="right">${yen(total.payroll)}</th><th class="right">${yen(total.expenses)}</th><th class="right">${yen(total.profit)}</th></tr></tbody></table></div></div>`;
+  closingArea.innerHTML=`<div class="card"><div class="row"><h2>月締め票 ${ym}</h2><button class="btn blue no-print" onclick="screenshotElement('closingArea',this)">保存（A4横）</button><button class="btn out no-print" onclick="printElement('closingArea')">締め票印刷（A4横）</button></div><div class="scroll"><table><thead><tr><th>日付</th><th class="right">売上</th><th class="right">人件費</th><th class="right">バック</th><th class="right">給与合計</th><th class="right">仕入れ支出</th><th class="right">純利益</th></tr></thead><tbody>${rows}<tr><th>合計</th><th class="right">${yen(total.sales)}</th><th class="right">${yen(total.labor)}</th><th class="right">${yen(total.back)}</th><th class="right">${yen(total.payroll)}</th><th class="right">${yen(total.expenses)}</th><th class="right">${yen(total.profit)}</th></tr></tbody></table></div></div>`;
 }
 
 function checkout(id,extra={}){
@@ -3123,7 +3123,7 @@ function makeClosing(){
   let totals={db:0,sb:0,jounai:0,dohan:0,after:0,nom:0,wheel:0,champ:0};
   let rows=state.casts.filter(c=>castAttendedOnDate(c,d)).map(c=>{let st=stats(c.id,d),tp=timePay(c,d),l=effectiveWorkLog(c,d);totals.db+=st.dbBack;totals.sb+=st.sbBack;totals.jounai+=st.jounaiBack;totals.dohan+=st.dohanBack;totals.after+=st.afterBack;totals.nom+=st.nomSet+st.nomSub;totals.wheel+=st.wheelBack;totals.champ+=st.champBack;return `<tr><td>${c.name}</td><td>${l.in||0}</td><td>${l.out||0}</td><td>${workDur(c,d)}</td><td class="right">${yen(wage(c,d))}</td><td class="right">${yen(tp)}</td><td>${st.dbQty}杯 / ${yen(st.dbBack)}</td><td>${st.sbQty}杯 / ${yen(st.sbBack)}</td><td>${st.jounai}本 / ${yen(st.jounaiBack)}</td><td>${st.dohan}本 / ${yen(st.dohanBack)}</td><td>${st.after}本 / ${yen(st.afterBack)}</td><td class="right">${yen(st.nomSet)}</td><td class="right">${yen(st.nomSub)}</td><td>${st.wheelCount} / ${yen(st.wheelBack)}</td><td>${st.champCount} / ${yen(st.champBack)}</td><td class="right">${yen(st.back)}</td><td class="right">${yen(st.back+tp)}</td></tr>`}).join('');
   const cardRows=cd.rows.map(x=>`<tr><td>${x.table}</td><td class="right">${yen(x.base)}</td><td class="right">${yen(x.fee)}</td><td class="right">${yen(x.charge)}</td></tr>`).join('')||'<tr><td colspan="4" class="muted">カード会計なし</td></tr>';
-  closingArea.innerHTML=`<div class="card"><div class="row"><h2>締め票 ${d}</h2><button class="btn blue no-print" onclick="screenshotElement('closingArea')">保存（A4横）</button><button class="btn out no-print" onclick="printElement('closingArea')">締め票印刷（A4横）</button></div><div class="grid4"><div class="info"><b>総売上</b><span>${yen(s.sales)}</span></div><div class="info"><b>現金売上</b><span>${yen(bd.cash)}</span></div><div class="info"><b>カード売上</b><span>${yen(bd.card)}</span></div><div class="info"><b>未収</b><span>${yen(bd.unpaid)}</span></div></div><div class="section">カード会計（売上別枠）</div><div class="scroll"><table><thead><tr><th>卓</th><th class="right">売上分</th><th class="right">カード加算</th><th class="right">カード請求額</th></tr></thead><tbody>${cardRows}<tr><th>合計</th><th class="right">${yen(cd.base)}</th><th class="right">${yen(cd.fee)}</th><th class="right">${yen(cd.total)}</th></tr></tbody></table></div><div class="section">キャスト別給与</div><div class="scroll"><table><thead><tr><th>キャスト</th><th>出勤</th><th>退勤</th><th>勤務時間</th><th>時給</th><th>時間給</th><th>DB</th><th>SB</th><th>場内</th><th>同伴</th><th>アフター</th><th>指名(セット)</th><th>指名(小計)</th><th>テキカンB</th><th>シャンパンB</th><th>バック合計</th><th>給与</th></tr></thead><tbody>${rows}</tbody></table></div><div class="section">バック項目別合計</div><div class="summary">${cardStat('DB',totals.db)}${cardStat('SB',totals.sb)}${cardStat('場内',totals.jounai)}${cardStat('同伴',totals.dohan)}${cardStat('アフター',totals.after)}${cardStat('指名',totals.nom)}${cardStat('テキカン',totals.wheel)}${cardStat('シャンパン',totals.champ)}${cardStat('バック総額',s.back)}</div><div class="section">最終集計</div><div class="summary">${cardStat('売上',s.sales)}${cardStat('人件費',s.labor)}${cardStat('バック',s.back)}${cardStat('給与合計',s.payroll)}${cardStat('仕入れ支出',s.expenses)}${cardStat('純利益',s.profit)}${cardStat('カード加算',cd.fee)}</div></div>`}
+  closingArea.innerHTML=`<div class="card"><div class="row"><h2>締め票 ${d}</h2><button class="btn blue no-print" onclick="screenshotElement('closingArea',this)">保存（A4横）</button><button class="btn out no-print" onclick="printElement('closingArea')">締め票印刷（A4横）</button></div><div class="grid4"><div class="info"><b>総売上</b><span>${yen(s.sales)}</span></div><div class="info"><b>現金売上</b><span>${yen(bd.cash)}</span></div><div class="info"><b>カード売上</b><span>${yen(bd.card)}</span></div><div class="info"><b>未収</b><span>${yen(bd.unpaid)}</span></div></div><div class="section">カード会計（売上別枠）</div><div class="scroll"><table><thead><tr><th>卓</th><th class="right">売上分</th><th class="right">カード加算</th><th class="right">カード請求額</th></tr></thead><tbody>${cardRows}<tr><th>合計</th><th class="right">${yen(cd.base)}</th><th class="right">${yen(cd.fee)}</th><th class="right">${yen(cd.total)}</th></tr></tbody></table></div><div class="section">キャスト別給与</div><div class="scroll"><table><thead><tr><th>キャスト</th><th>出勤</th><th>退勤</th><th>勤務時間</th><th>時給</th><th>時間給</th><th>DB</th><th>SB</th><th>場内</th><th>同伴</th><th>アフター</th><th>指名(セット)</th><th>指名(小計)</th><th>テキカンB</th><th>シャンパンB</th><th>バック合計</th><th>給与</th></tr></thead><tbody>${rows}</tbody></table></div><div class="section">バック項目別合計</div><div class="summary">${cardStat('DB',totals.db)}${cardStat('SB',totals.sb)}${cardStat('場内',totals.jounai)}${cardStat('同伴',totals.dohan)}${cardStat('アフター',totals.after)}${cardStat('指名',totals.nom)}${cardStat('テキカン',totals.wheel)}${cardStat('シャンパン',totals.champ)}${cardStat('バック総額',s.back)}</div><div class="section">最終集計</div><div class="summary">${cardStat('売上',s.sales)}${cardStat('人件費',s.labor)}${cardStat('バック',s.back)}${cardStat('給与合計',s.payroll)}${cardStat('仕入れ支出',s.expenses)}${cardStat('純利益',s.profit)}${cardStat('カード加算',cd.fee)}</div></div>`}
 
 function weeklySubtotalBonusFromNomSub(nomSubTotal){
   const subtotal = Math.round((Number(nomSubTotal)||0) * 10);
@@ -3399,9 +3399,47 @@ function styleA4LandscapeClone(clone,id){
     x.style.gap='4px';
   });
 }
+// 締め票は表示済みの値をそのまま描画する。通信や営業データの再計算は不要。
+function closingSheetPng(source){
+  const lines=[];
+  for(const part of source.firstElementChild.children){
+    const title=part.querySelector('h2');
+    if(title) lines.push([100,[title.textContent],true]);
+    else if(part.classList.contains('section')) lines.push([70,[part.textContent],true]);
+    else if(part.querySelector('table')){
+      for(const row of part.querySelector('table').rows){
+        lines.push([62,Array.from(row.cells,c=>c.textContent.trim()),!!row.querySelector('th')]);
+      }
+    }else if(part.matches('.grid4,.summary')){
+      const items=Array.from(part.children,c=>Array.from(c.children,n=>n.textContent).join('   '));
+      while(items.length) lines.push([78,items.splice(0,4),false]);
+    }else if(part.textContent.trim()) throw Error('未対応の締め票形式です。印刷からPDF保存してください。');
+  }
+  if(lines.length<2) throw Error('先に締め票を作成してください。');
+  const out=document.createElement('canvas');
+  out.width=3508; out.height=2480;
+  const ctx=out.getContext('2d');
+  ctx.fillStyle='#fff'; ctx.fillRect(0,0,out.width,out.height);
+  const scale=Math.min(1,2340/lines.reduce((n,[h])=>n+h,0));
+  ctx.textAlign='center'; ctx.textBaseline='middle';
+  let y=70;
+  for(const [height,values,bold] of lines){
+    const h=height*scale,w=3368/values.length;
+    ctx.font=(bold?'bold ':'')+Math.min(height===100?48:32,h*.62)+'px sans-serif';
+    values.forEach((value,i)=>{
+      const x=70+i*w;
+      ctx.fillStyle=bold?'#dce7f3':'#fff'; ctx.fillRect(x,y,w,h);
+      ctx.strokeStyle='#798da4'; ctx.strokeRect(x,y,w,h);
+      ctx.fillStyle='#102236'; ctx.fillText(value,x+w/2,y+h/2,w-12);
+    });
+    y+=h;
+  }
+  return new Promise((resolve,reject)=>out.toBlob(b=>b?resolve(b):reject(Error('PNG作成失敗')),'image/png'));
+}
 async function buildA4LandscapePng(id){
   const source=document.getElementById(id);
   if(!source) throw new Error('保存対象が見つかりません。先に表を表示してください。');
+  if(id==='closingArea') return closingSheetPng(source);
   const html2canvas=await loadHtml2Canvas();
   const clone=source.cloneNode(true);
   styleA4LandscapeClone(clone,id);
@@ -3469,8 +3507,19 @@ async function saveElementA4Landscape(id,button){
   try{
     const title=source.querySelector('h2')?.textContent || 'Blow2nd_POS';
     const blob=await buildA4LandscapePng(id);
-    const fileName=safeFileName(title+'_'+new Date().toISOString().slice(0,10)+'_A4横')+'.png';
-    await deliverGeneratedPng(blob,fileName);
+    const fileName=safeFileName(title+(id==='closingArea'?'':'_'+new Date().toISOString().slice(0,10))+'_A4横')+'.png';
+    const result=await deliverGeneratedPng(blob,fileName);
+    if(id==='closingArea' && button && result!=='share'){
+      const link=document.createElement('a');
+      const url=URL.createObjectURL(blob);
+      link.href=url;
+      link.target='_blank';
+      link.rel='noopener';
+      link.className='no-print';
+      link.textContent='保存できない場合は画像を開く';
+      button.after(link);
+      setTimeout(()=>{link.remove();URL.revokeObjectURL(url);},120000);
+    }
   }catch(e){
     console.error(e);
     const msg=(e&&e.message)?e.message:'不明なエラー';
@@ -3481,8 +3530,8 @@ async function saveElementA4Landscape(id,button){
   }
 }
 
-async function screenshotElement(id){
-  return saveElementA4Landscape(id,null);
+async function screenshotElement(id,button=null){
+  return saveElementA4Landscape(id,button);
 }
 
 // 保存ボタン初回押下でライブラリ未読込にならないよう、起動後に先読みする。
