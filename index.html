@@ -630,7 +630,7 @@ body.viewer-mode #tableCards>.card{cursor:pointer}
 
 <div id="extensionAddModal" class="modal"><div class="box" style="max-width:560px">
   <div class="row"><h2 id="extensionAddTitle">延長追加</h2><button class="btn out small" onclick="closeModal('extensionAddModal')">閉じる</button></div>
-  <p class="muted">延長開始時間を設定してから延長を追加します。24:30まで延長可、時間入力は25:00まで表示できます。20:59まで1人4,000円 / 21:00〜22:59は1人5,000円 / 23:00〜25:00は営業終了まで1人6,000円、ハーフは半額です。</p>
+  <p class="muted">人数と単価は今回の延長だけに適用します。開始は24:30まで。ハーフは通常単価の半額です。</p>
   <input id="extensionAddTableId" type="hidden">
   <input id="extensionAddKind" type="hidden">
   <div class="grid3">
@@ -640,18 +640,23 @@ body.viewer-mode #tableCards>.card{cursor:pointer}
   </div>
   <div class="grid3" style="margin-top:10px">
     <div class="info"><b>料金区分</b><span id="extensionAddRateLabel">-</span></div>
-    <div class="info"><b>人数</b><span id="extensionAddGuests">-</span></div>
-    <div class="info"><b>追加料金</b><span id="extensionAddPrice">-</span></div>
+    <div><label for="extensionAddGuests">今回の延長人数</label><input id="extensionAddGuests" type="number" inputmode="numeric" min="1" step="1" oninput="updateExtensionAddPreview()"></div>
+    <div class="info"><b>延長セット合計</b><span id="extensionAddPrice">-</span></div>
   </div>
+  <div style="margin-top:10px"><label for="extensionAddManualPrice">1人あたりの延長料金（円）</label>
+    <input id="extensionAddManualPrice" type="number" inputmode="numeric" min="0" step="1" oninput="this.dataset.manual=this.value?'1':'';updateExtensionAddPreview()">
+    <div class="muted">単価を空欄にすると時間帯別の自動料金に戻ります。</div>
+  </div>
+  <div class="muted" id="extensionAddHint"></div>
   <div class="grid2" style="margin-top:10px">
     <button class="btn out" onclick="setExtensionAddNow()">現在時刻にする</button>
-    <button class="btn ok" onclick="confirmExtensionAdd()">この時間で延長追加</button>
+    <button class="btn ok" onclick="confirmExtensionAdd()">この内容で延長追加</button>
   </div>
 </div></div>
 
 <div id="extensionEditModal" class="modal"><div class="box" style="max-width:560px">
   <div class="row"><h2 id="extensionEditTitle">延長修正</h2><button class="btn out small" onclick="closeModal('extensionEditModal')">閉じる</button></div>
-  <p class="muted">延長開始時間と一人当たりの延長セット料金を修正できます。料金欄を空にすると自動計算、金額を入れると「一人当たり料金 × 人数」でその延長だけ上書きします。</p>
+  <p class="muted">この延長の時間・人数・1人単価だけを変更します。</p>
   <input id="extensionEditTableId" type="hidden">
   <input id="extensionEditItemId" type="hidden">
   <div class="grid3">
@@ -661,13 +666,14 @@ body.viewer-mode #tableCards>.card{cursor:pointer}
   </div>
   <div class="grid3" style="margin-top:10px">
     <div class="info"><b>料金区分</b><span id="extensionEditRateLabel">-</span></div>
-    <div class="info"><b>人数</b><span id="extensionEditGuests">-</span></div>
+    <div><label for="extensionEditGuests">今回の延長人数</label><input id="extensionEditGuests" type="number" inputmode="numeric" min="1" step="1" oninput="updateExtensionEditPreview()"></div>
     <div class="info"><b>自動計算（一人当たり）</b><span id="extensionEditPrice">-</span></div>
   </div>
   <div class="grid2" style="margin-top:10px">
-    <div><label>一人当たり延長セット料金</label><input id="extensionEditManualPrice" type="number" min="0" step="100" oninput="updateExtensionEditPreview()"><div class="muted" style="font-size:11px;margin-top:4px">空欄なら自動計算。入力時は「一人当たり料金 × 人数」で保存。</div></div>
-    <div class="info"><b>保存される延長合計</b><span id="extensionEditFinalPrice">-</span></div>
+    <div><label>一人当たり延長セット料金</label><input id="extensionEditManualPrice" type="number" min="0" inputmode="numeric" step="1" oninput="this.dataset.manual=this.value?'1':'';updateExtensionEditPreview()"><div class="muted" style="font-size:11px;margin-top:4px">空欄なら自動計算。入力時は「一人当たり料金 × 人数」で保存。</div></div>
+    <div class="info"><b>延長セット合計</b><span id="extensionEditFinalPrice">-</span></div>
   </div>
+  <div class="muted" id="extensionEditHint"></div>
   <div class="grid2" style="margin-top:10px">
     <button class="btn out" onclick="setExtensionEditNow()">現在時刻にする</button>
     <button class="btn ok" onclick="confirmExtensionEdit()">延長開始時間を保存</button>
@@ -1275,7 +1281,53 @@ function extensionTotal(t){return(t.items||[]).filter(i=>i.type==='extension').r
 function seat(t,end=new Date()){return baseSeat(t)+extensionTotal(t)}
 function remain(t,end=new Date()){return t.startedAt?Math.floor((t.serviceMinutes||BASIC_SET_MIN)-mins(t.startedAt,end)):0}
 function timeBadge(t,end=new Date()){if(t.status!=='busy')return 'badge';let r=remain(t,end);if(r<=0)return 'badge over';if(r<=5)return 'badge danger';if(r<=10)return 'badge warn';return 'badge busy'}
-function addExtension(id,kind,manualStartAt){let t=state.tables.find(x=>x.id===id);if(!t||t.status!=='busy')return;let isHalf=kind==='half',min=isHalf?HALF_EXTEND_MIN:FULL_EXTEND_MIN;let extStart=manualStartAt?new Date(manualStartAt):extensionStartAt(t);let chargeAt=extStart;let price=extensionPrice(kind,chargeAt,t.guests);t.serviceMinutes=(t.serviceMinutes||BASIC_SET_MIN)+min;t.items.push({id:uuid(),type:'extension',kind,name:isHalf?'ハーフ延長30分':'フル延長60分',price,qty:1,extensionStartAt:extStart.toISOString(),extensionChargeAt:chargeAt.toISOString()});(t.jounai||[]).forEach(cid=>addJounaiCharge(t,cid,1));render()}
+function extensionHeadcount(t,item){
+  return Number(item?.extensionGuests)||Number(t.guests)||1;
+}
+function nextExtensionGuests(t){
+  const last=(t.items||[]).slice().reverse().find(i=>i.type==='extension');
+  const current=Number(t.guests)||1;
+  return last?.extensionGuests?Math.max(1,Number(last.extensionGuests)+current-(last.tableGuestsAtExtension||current)):current;
+}
+function extensionFields(t,kind,dt,form){
+  const guests=form?.guests??nextExtensionGuests(t);
+  const unit=form?.unit??extensionPrice(kind,dt,1);
+  const manual=!!form?.manual;
+  return {extensionGuests:guests,extensionUnit:unit,tableGuestsAtExtension:Number(t.guests)||1,
+    price:guests*unit,manualExtensionPrice:manual,manualExtensionUnitPrice:manual?unit:''};
+}
+function singleCount(t){
+  return (Number(t.guests||1)===1?1:0)+(t.items||[]).reduce((n,i)=>
+    n+(i.type==='extension'&&extensionHeadcount(t,i)===1?Number(i.qty||1):0),0);
+}
+function initExtensionForm(mode,t,item){
+  const key='extension'+mode;
+  const field=document.getElementById(key+'ManualPrice');
+  document.getElementById(key+'Guests').value=item?extensionHeadcount(t,item):nextExtensionGuests(t);
+  field.dataset.manual=item?.manualExtensionPrice?'1':'';
+  field.value=item?(item.extensionUnit??(item.manualExtensionUnitPrice!==''&&item.manualExtensionUnitPrice!=null?item.manualExtensionUnitPrice:Math.round(item.price/extensionHeadcount(t,item)))):'';
+  field.dataset.initial=item?field.value:'';
+  field.dataset.start=document.getElementById(key+'Date').value+' '+document.getElementById(key+'Time').value;
+}
+function readExtensionForm(mode,kind,dt){
+  const key='extension'+mode;
+  const field=document.getElementById(key+'ManualPrice');
+  const count=document.getElementById(key+'Guests');
+  const auto=extensionPrice(kind,dt,1);
+  const start=document.getElementById(key+'Date').value+' '+document.getElementById(key+'Time').value;
+  if(!field.dataset.manual&&!field.validity.badInput){
+    if(!field.value)field.dataset.initial='';
+    field.value=field.dataset.initial&&field.dataset.start===start?field.dataset.initial:auto;
+  }
+  const guests=Number(count.value),unit=Number(field.value);
+  const valid=count.value!==''&&field.value!==''&&Number.isSafeInteger(guests)&&guests>0&&
+    Number.isSafeInteger(unit)&&unit>=0&&Number.isSafeInteger(unit*guests);
+  document.getElementById(key+'Hint').textContent=valid?
+    guests+'名 × '+yen(unit)+' = '+yen(guests*unit)+(guests===1?'（別途シングルチャージ2,000円）':''):
+    '人数は1以上、単価は0円以上の整数で入力してください。';
+  return valid?{guests,unit,manual:!!field.dataset.manual,total:guests*unit}:null;
+}
+function addExtension(id,kind,manualStartAt,form){let t=state.tables.find(x=>x.id===id);if(!t||t.status!=='busy')return;let isHalf=kind==='half',min=isHalf?HALF_EXTEND_MIN:FULL_EXTEND_MIN;let extStart=manualStartAt?new Date(manualStartAt):extensionStartAt(t);let chargeAt=extStart;let fields=extensionFields(t,kind,chargeAt,form);t.serviceMinutes=(t.serviceMinutes||BASIC_SET_MIN)+min;t.items.push({id:uuid(),type:'extension',kind,name:isHalf?'ハーフ延長30分':'フル延長60分',...fields,qty:1,extensionStartAt:extStart.toISOString(),extensionChargeAt:chargeAt.toISOString()});(t.jounai||[]).forEach(cid=>addJounaiCharge(t,cid,1));render()}
 function openExtensionAdd(tableId,kind){
   let t=state.tables.find(x=>x.id===tableId);
   if(!t||t.status!=='busy')return;
@@ -1286,6 +1338,7 @@ function openExtensionAdd(tableId,kind){
   extensionAddDate.value=businessDateForClock(dt,state.businessDate);
   setTimePickerMax('extensionAddTime',25);
   setTimeInput('extensionAddTime',businessClockValue(dt,state.businessDate,'floor',25),25);
+  initExtensionForm('Add',t);
   updateExtensionAddPreview();
   openModal('extensionAddModal');
 }
@@ -1297,12 +1350,12 @@ function updateExtensionAddPreview(){
   if(extensionAddTime.value)setTimeInput('extensionAddTime',editTime,25);
   let dt=(extensionAddDate.value&&editTime)?parseBusinessDT(extensionAddDate.value,editTime):extensionStartAt(t);
   let min=kind==='half'?HALF_EXTEND_MIN:FULL_EXTEND_MIN;
-  let price=extensionPrice(kind,dt,t.guests);
+  const form=readExtensionForm('Add',kind,dt);
   extensionAddKindLabel.textContent=kind==='half'?'ハーフ延長':'フル延長';
   extensionAddMinutes.textContent=min+'分';
   extensionAddRateLabel.textContent=extensionRateLabelAt(dt);
-  extensionAddGuests.textContent=(t.guests||1)+'名';
-  extensionAddPrice.textContent=yen(price);
+
+  extensionAddPrice.textContent=form?yen(form.total):'—';
 }
 function setExtensionAddNow(){
   extensionAddDate.value=state.businessDate;
@@ -1316,7 +1369,9 @@ function confirmExtensionAdd(){
   let editTime=normalizeTimeValue(extensionAddTime.value,'exact',25);
   if(!isExtensionStartAllowed(editTime)){alert('延長開始は24:30までです。');return;}
   let dt=parseBusinessDT(extensionAddDate.value,editTime);
-  addExtension(tableId,kind,dt);
+  const form=readExtensionForm('Add',kind,dt);
+  if(!form)return alert(extensionAddHint.textContent);
+  addExtension(tableId,kind,dt,form);
   closeModal('extensionAddModal');
 }
 
@@ -1347,7 +1402,7 @@ function jounaiCountGroups(t){
   let ids=[...new Set([...(t.jounai||[]),...Object.keys(ensureJounaiCounts(t))])];
   return ids.map(id=>({id,count:jounaiCountForCast(t,id)})).filter(g=>g.count>0);
 }
-function calc(t,end=new Date()){let repeat=repeatChargeCount(t),nominationUnit=Number(t.nominationUnitPrice??2000)||0,o={seat:seat(t,end),nomination:(t.nominations||[]).length*nominationUnit*repeat,dohan:(t.dohan||[]).length*3000,jounai:jounaiChargeCount(t)*1000,after:(t.after||[]).length*3000,single:(t.guests||1)===1?2000*repeat:0,drink:it(t,'drink'),beer:it(t,'beer'),guestShot:it(t,'guestShot'),castShot:it(t,'castShot'),wheel:it(t,'wheel'),champagne:it(t,'champagne'),extensionRepeats:repeat};o.subtotal=Object.keys(o).filter(k=>k!=='extensionRepeats').reduce((a,k)=>a+o[k],0);o.tax=o.subtotal*.1;o.service=o.subtotal*.1;o.card=t.payment==='card'?o.subtotal*.1:0;o.total=o.subtotal+o.tax+o.service+o.card;return o}
+function calc(t,end=new Date()){let repeat=repeatChargeCount(t),nominationUnit=Number(t.nominationUnitPrice??2000)||0,o={seat:seat(t,end),nomination:(t.nominations||[]).length*nominationUnit*repeat,dohan:(t.dohan||[]).length*3000,jounai:jounaiChargeCount(t)*1000,after:(t.after||[]).length*3000,single:2000*singleCount(t),drink:it(t,'drink'),beer:it(t,'beer'),guestShot:it(t,'guestShot'),castShot:it(t,'castShot'),wheel:it(t,'wheel'),champagne:it(t,'champagne'),extensionRepeats:repeat};o.subtotal=Object.keys(o).filter(k=>k!=='extensionRepeats').reduce((a,k)=>a+o[k],0);o.tax=o.subtotal*.1;o.service=o.subtotal*.1;o.card=t.payment==='card'?o.subtotal*.1:0;o.total=o.subtotal+o.tax+o.service+o.card;return o}
 function cname(id){return state.casts.find(c=>c.id===id)?.name||'不明'}
 function isCastHidden(c){return !!c.hidden}
 function activeCasts(){return (state.casts||[]).filter(c=>!isCastHidden(c))}
@@ -1622,7 +1677,7 @@ function details(t,c){
   let nominationUnit=Number(t.nominationUnitPrice??2000)||0;
   let baseRows=[
     {label:'セット/延長',amount:c.seat},
-    {label:`シングル${repLabel}`,amount:c.single},
+    {label:`シングル ×${c.single/2000}回分`,amount:c.single},
     {label:'同伴',amount:c.dohan,opKey:'dohan',opLabel:'同伴',count:(t.dohan||[]).length},
     {label:'アフター',amount:c.after,opKey:'after',opLabel:'アフター',count:(t.after||[]).length}
   ].filter(x=>x.amount>0);
@@ -1727,18 +1782,19 @@ function groupedReceiptItems(t,type,labelMaker){
   return [...map.values()];
 }
 function receiptRows(t,c){
-  const guests=Number(t.guests||1)||1;
+  const guests=Number(t.baseGuests||t.guests||1)||1;
   let rows=[];
   const setUnit=baseSeatUnit(t);
   if(setUnit>0) rows.push(receiptLine('セット料金',setUnit,guests,setUnit*guests));
   (t.items||[]).filter(i=>i.type==='extension').forEach(i=>{
     const q=Number(i.qty||1)||1;
     const total=Number(i.price||0)*q;
-    const unitPerGuest=guests?Math.round(Number(i.price||0)/guests):Number(i.price||0);
+    const count=extensionHeadcount(t,i);
+    const unitPerGuest=Math.round(Number(i.price||0)/count);
     const name=extensionItemKind(i)==='half'?'ハーフ延長':'延長料金';
-    rows.push(receiptLine(name,unitPerGuest,guests*q,total));
+    rows.push(receiptLine(name,unitPerGuest,count*q,total));
   });
-  if(c.single>0) rows.push(receiptLine('シングルチャージ',2000,c.extensionRepeats||1,c.single));
+  if(c.single>0) rows.push(receiptLine('シングルチャージ',2000,c.single/2000,c.single));
   const nominationUnit=Number(t.nominationUnitPrice??2000)||0;
   const rep=Number(c.extensionRepeats||1)||1;
   if((t.nominations||[]).length && nominationUnit>0) rows.push(receiptLine('本指名',nominationUnit,(t.nominations||[]).length*rep,c.nomination));
@@ -1957,11 +2013,11 @@ function openExtensionEdit(tableId,itemId){
   extensionEditDate.value=businessDateForClock(dt,state.businessDate);
   setTimePickerMax('extensionEditTime',25);
   setTimeInput('extensionEditTime',businessClockValue(dt,state.businessDate,'floor',25),25);
-  if(document.getElementById('extensionEditManualPrice')){
-    if(item.manualExtensionUnitPrice!==undefined&&item.manualExtensionUnitPrice!==null&&item.manualExtensionUnitPrice!=='') extensionEditManualPrice.value=Number(item.manualExtensionUnitPrice||0);
-    else if(item.manualExtensionPrice&&item.price!==undefined) extensionEditManualPrice.value=Math.round((Number(item.price)||0)/(Number(t.guests)||1));
-    else extensionEditManualPrice.value='';
-  }
+  initExtensionForm('Edit',t,item);
+
+
+
+
   updateExtensionEditPreview();
   openModal('extensionEditModal');
 }
@@ -1976,18 +2032,18 @@ function updateExtensionEditPreview(){
   let kind=extensionItemKind(item);
   let min=kind==='half'?HALF_EXTEND_MIN:FULL_EXTEND_MIN;
   let autoUnit=extensionPrice(kind,dt,1);
-  let guests=Number(t.guests)||1;
-  let autoTotal=autoUnit*guests;
-  let manualEl=document.getElementById('extensionEditManualPrice');
-  let manualVal=manualEl?String(manualEl.value||'').trim():'';
-  let finalUnit=manualVal===''?autoUnit:Math.max(0,Number(manualVal)||0);
-  let finalPrice=finalUnit*guests;
+  const form=readExtensionForm('Edit',kind,dt);
+
+
+
+
+
   extensionEditKind.textContent=kind==='half'?'ハーフ延長':'フル延長';
   extensionEditMinutes.textContent=min+'分';
   extensionEditRateLabel.textContent=extensionRateLabelAt(dt);
-  extensionEditGuests.textContent=(t.guests||1)+'名';
+
   extensionEditPrice.textContent=yen(autoUnit);
-  if(document.getElementById('extensionEditFinalPrice')) extensionEditFinalPrice.textContent=yen(finalPrice);
+  extensionEditFinalPrice.textContent=form?yen(form.total):'—';
 }
 function setExtensionEditNow(){
   extensionEditDate.value=state.businessDate;
@@ -2003,17 +2059,19 @@ function confirmExtensionEdit(){
   let editTime=normalizeTimeValue(extensionEditTime.value,'exact',25);
   let dt=parseBusinessDT(extensionEditDate.value,editTime);
   let kind=extensionItemKind(item);
+  const form=readExtensionForm('Edit',kind,dt);
+  if(!form)return alert(extensionEditHint.textContent);
   item.kind=kind;
   item.extensionStartAt=dt.toISOString();
   item.extensionChargeAt=dt.toISOString();
-  let autoUnit=extensionPrice(kind,dt,1);
-  let guests=Number(t.guests)||1;
-  let manualEl=document.getElementById('extensionEditManualPrice');
-  let manualVal=manualEl?String(manualEl.value||'').trim():'';
-  let unitPrice=manualVal===''?autoUnit:Math.max(0,Number(manualVal)||0);
-  item.price=unitPrice*guests;
-  item.manualExtensionPrice=manualVal!=='';
-  item.manualExtensionUnitPrice=manualVal===''?'':unitPrice;
+  Object.assign(item,extensionFields(t,kind,dt,form),{tableGuestsAtExtension:item.tableGuestsAtExtension||Number(t.guests)||1});
+
+
+
+
+
+
+
   closeModal('extensionEditModal');
   render();
 }
@@ -4533,7 +4591,7 @@ async function saveWeeklyA4(button){
     active.forEach(cid=>{if(!Array.isArray(map[cid]))map[cid]=[];if(!map[cid].some(p=>Number(p)===target))map[cid].push(target);map[cid]=[...new Set(map[cid].map(v=>Math.max(0,Number(v)||0)))].sort((a,b)=>a-b);counts[cid]=map[cid].length;});
   };
 
-  window.addExtension=function(id,kind,manualStartAt){let t=state.tables.find(x=>x.id===id);if(!t||t.status!=='busy')return;normalizeOrderPhases(t);let phase=currentOrderPhase(t)+1,isHalf=kind==='half',min=isHalf?HALF_EXTEND_MIN:FULL_EXTEND_MIN,extStart=manualStartAt?new Date(manualStartAt):extensionStartAt(t),chargeAt=extStart,price=extensionPrice(kind,chargeAt,t.guests);t.serviceMinutes=(t.serviceMinutes||BASIC_SET_MIN)+min;t.items.push({id:uuid(),type:'extension',kind,name:isHalf?'ハーフ延長30分':'フル延長60分',price,qty:1,orderPhase:phase,extensionStartAt:extStart.toISOString(),extensionChargeAt:chargeAt.toISOString()});carryActiveJounaiToPhase(t,phase);render();};
+  window.addExtension=function(id,kind,manualStartAt,form){let t=state.tables.find(x=>x.id===id);if(!t||t.status!=='busy')return;normalizeOrderPhases(t);let phase=currentOrderPhase(t)+1,isHalf=kind==='half',min=isHalf?HALF_EXTEND_MIN:FULL_EXTEND_MIN,extStart=manualStartAt?new Date(manualStartAt):extensionStartAt(t),chargeAt=extStart,fields=extensionFields(t,kind,chargeAt,form);t.serviceMinutes=(t.serviceMinutes||BASIC_SET_MIN)+min;t.items.push({id:uuid(),type:'extension',kind,name:isHalf?'ハーフ延長30分':'フル延長60分',...fields,qty:1,orderPhase:phase,extensionStartAt:extStart.toISOString(),extensionChargeAt:chargeAt.toISOString()});carryActiveJounaiToPhase(t,phase);render();};
 
   window.simple=function(id,type,name,price){let t=findTableSafe(id);if(!t)return;let items=ensureTableItems(t),phase=currentOrderPhase(t),f=items.find(i=>i.type===type&&i.name===name&&!i.castId&&itemOrderPhase(t,i)===phase);f?f.qty++:items.push({id:uuid(),type,name,price,qty:1,target:'guest',orderPhase:phase});render();};
   window.addGuestItem=function(id,type,name,price,qty=1){let t=findTableSafe(id);if(!t)return;let items=ensureTableItems(t),phase=currentOrderPhase(t),count=Math.max(1,Number(qty)||1),f=items.find(i=>i.type===type&&i.name===name&&!i.castId&&i.target==='guest'&&itemOrderPhase(t,i)===phase);f?f.qty=(Number(f.qty||0)+count):items.push({id:uuid(),type,name,price,qty:count,target:'guest',orderPhase:phase});closeModal('selectModal');render();};
@@ -4577,7 +4635,7 @@ async function saveWeeklyA4(button){
   window.toggleOpCategory=function(id,k,cid,label){let t=state.tables.find(x=>x.id===id);if(!t)return;toggleOperationValue(t,k,cid);render();opCategory(id,k,label);};
   window.toggleOp=function(id,k,cid){let t=state.tables.find(x=>x.id===id);if(!t)return;toggleOperationValue(t,k,cid);render();ops(id);};
 
-  window.details=function(t,c){normalizeOrderPhases(t);repairOperationPhases(t);const nominationUnit=Number(t.nominationUnitPrice??2000)||0,phaseCount=currentOrderPhase(t);let phaseHtml='',allocatedSubtotal=0;for(let phase=0;phase<=phaseCount;phase++){const title=phase===0?'初回':`${phase}回目延長`,phaseItems=(t.items||[]).filter(i=>itemOrderPhase(t,i)===phase&&phaseItemAmount(i)>0);let rows='',subtotal=0;if(phase===0&&baseSeat(t)>0){let amount=baseSeat(t);subtotal+=amount;rows+=`<tr><td>セット料金 ×${Number(t.guests)||1}名</td><td class="right">${yen(amount)}</td></tr>`;}if((Number(t.guests)||1)===1){let amount=2000;subtotal+=amount;rows+=`<tr><td>シングルチャージ ×1</td><td class="right">${yen(amount)}</td></tr>`;}const nomMap=ensureOperationPhases(t).nominations||{};Object.entries(nomMap).forEach(([cid,phases])=>{const first=Math.min(...(phases||[0]).map(Number));if(phase>=first&&(t.nominations||[]).includes(cid)&&nominationUnit>0){let amount=nominationUnit;subtotal+=amount;rows+=`<tr><td>本指名 ${esc(cname(cid))} ×1</td><td class="right">${yen(amount)}</td></tr>`;}});operationPhaseEntries(t,'jounai',phase).forEach(x=>{let amount=1000*x.count;subtotal+=amount;rows+=`<tr><td>場内 ${esc(cname(x.cid))} ×${x.count}<div style="margin-top:4px"><button class="btn out small" onclick="event.stopPropagation();deleteJounaiPhase('${t.id}','${x.cid}',${phase})">数量削除</button></div></td><td class="right">${yen(amount)}</td></tr>`;});if(phase===0){operationPhaseEntries(t,'dohan',phase).forEach(x=>{let amount=3000*x.count;subtotal+=amount;rows+=`<tr><td>同伴 ${esc(cname(x.cid))} ×${x.count}</td><td class="right">${yen(amount)}</td></tr>`;});operationPhaseEntries(t,'after',phase).forEach(x=>{let amount=3000*x.count;subtotal+=amount;rows+=`<tr><td>アフター ${esc(cname(x.cid))} ×${x.count}</td><td class="right">${yen(amount)}</td></tr>`;});}phaseItems.forEach(i=>{let targetLabel=i.castId?'('+cname(i.castId)+')':(i.target==='guest'||i.type==='guestShot'?'(ゲスト)':''),label=`${i.name}${targetLabel} ×${i.qty}`,amount=phaseItemAmount(i);subtotal+=amount;let edit=i.type==='extension'?`<button class="btn blue small" onclick="event.stopPropagation();openExtensionEdit('${t.id}','${i.id}')">延長修正</button>`:'';rows+=`<tr><td>${label}<div style="margin-top:4px;display:flex;gap:6px;flex-wrap:wrap">${edit}<button class="btn out small" onclick="event.stopPropagation();deleteOrderItem('${t.id}','${i.id}')">数量削除</button></div></td><td class="right">${yen(amount)}</td></tr>`;});if(rows){allocatedSubtotal+=subtotal;phaseHtml+=`<tr class="order-phase-row"><th colspan="2">${title}</th></tr>${rows}<tr class="order-phase-subtotal"><td>${title} 小計</td><td class="right">${yen(subtotal)}</td></tr>`;}}let totalRows=[['小計',c.subtotal],['TAX',c.tax],['サービス',c.service],['カード',c.card]].filter(x=>x[1]>0),prepays=tablePrepayments(t),prepayRows=prepays.map(p=>`<tr><td>一部入金 ${p.method==='card'?'カード':'現金'}${p.memo?' / '+esc(p.memo):''}</td><td class="right">-${yen(p.amount)}</td></tr>`).join(''),baseDue=Math.round((+c.subtotal||0)+(+c.tax||0)+(+c.service||0)),remainAmt=Math.max(0,baseDue-prepayBaseTotal(t));return `<table><tbody>${phaseHtml}${totalRows.map(r=>`<tr><td>${r[0]}</td><td class="right">${yen(r[1])}</td></tr>`).join('')}<tr><th>合計</th><th class="right">${yen(c.total)}</th></tr>${prepayRows}${prepays.length?`<tr><th>残額</th><th class="right">${yen(remainAmt)}</th></tr>`:''}</tbody></table>`;};
+  window.details=function(t,c){normalizeOrderPhases(t);repairOperationPhases(t);const nominationUnit=Number(t.nominationUnitPrice??2000)||0,phaseCount=currentOrderPhase(t);let phaseHtml='',allocatedSubtotal=0;for(let phase=0;phase<=phaseCount;phase++){const title=phase===0?'初回':`${phase}回目延長`,phaseItems=(t.items||[]).filter(i=>itemOrderPhase(t,i)===phase&&(i.type==='extension'||phaseItemAmount(i)>0));let rows='',subtotal=0;if(phase===0&&baseSeat(t)>0){let amount=baseSeat(t);subtotal+=amount;rows+=`<tr><td>セット料金 ×${Number(t.baseGuests||t.guests)||1}名</td><td class="right">${yen(amount)}</td></tr>`;}const sc=phase===0?(Number(t.guests||1)===1?1:0):phaseItems.reduce((n,i)=>n+(i.type==='extension'&&extensionHeadcount(t,i)===1?Number(i.qty||1):0),0);if(sc){let amount=2000*sc;subtotal+=amount;rows+=`<tr><td>シングルチャージ ×${sc}</td><td class="right">${yen(amount)}</td></tr>`;}const nomMap=ensureOperationPhases(t).nominations||{};Object.entries(nomMap).forEach(([cid,phases])=>{const first=Math.min(...(phases||[0]).map(Number));if(phase>=first&&(t.nominations||[]).includes(cid)&&nominationUnit>0){let amount=nominationUnit;subtotal+=amount;rows+=`<tr><td>本指名 ${esc(cname(cid))} ×1</td><td class="right">${yen(amount)}</td></tr>`;}});operationPhaseEntries(t,'jounai',phase).forEach(x=>{let amount=1000*x.count;subtotal+=amount;rows+=`<tr><td>場内 ${esc(cname(x.cid))} ×${x.count}<div style="margin-top:4px"><button class="btn out small" onclick="event.stopPropagation();deleteJounaiPhase('${t.id}','${x.cid}',${phase})">数量削除</button></div></td><td class="right">${yen(amount)}</td></tr>`;});if(phase===0){operationPhaseEntries(t,'dohan',phase).forEach(x=>{let amount=3000*x.count;subtotal+=amount;rows+=`<tr><td>同伴 ${esc(cname(x.cid))} ×${x.count}</td><td class="right">${yen(amount)}</td></tr>`;});operationPhaseEntries(t,'after',phase).forEach(x=>{let amount=3000*x.count;subtotal+=amount;rows+=`<tr><td>アフター ${esc(cname(x.cid))} ×${x.count}</td><td class="right">${yen(amount)}</td></tr>`;});}phaseItems.forEach(i=>{let targetLabel=i.castId?'('+cname(i.castId)+')':(i.target==='guest'||i.type==='guestShot'?'(ゲスト)':''),label=`${i.name}${targetLabel} ×${i.qty}`,amount=phaseItemAmount(i);subtotal+=amount;if(i.type==='extension'){const n=extensionHeadcount(t,i);label=i.name+' '+n+'名 × '+yen(Math.round(i.price/n))+(i.qty>1?' × '+i.qty+'回':'');}let edit=i.type==='extension'?`<button class="btn blue small" onclick="event.stopPropagation();openExtensionEdit('${t.id}','${i.id}')">延長修正</button>`:'';rows+=`<tr><td>${label}<div style="margin-top:4px;display:flex;gap:6px;flex-wrap:wrap">${edit}<button class="btn out small" onclick="event.stopPropagation();deleteOrderItem('${t.id}','${i.id}')">数量削除</button></div></td><td class="right">${yen(amount)}</td></tr>`;});if(rows){allocatedSubtotal+=subtotal;phaseHtml+=`<tr class="order-phase-row"><th colspan="2">${title}</th></tr>${rows}<tr class="order-phase-subtotal"><td>${title} 小計</td><td class="right">${yen(subtotal)}</td></tr>`;}}let totalRows=[['小計',c.subtotal],['TAX',c.tax],['サービス',c.service],['カード',c.card]].filter(x=>x[1]>0),prepays=tablePrepayments(t),prepayRows=prepays.map(p=>`<tr><td>一部入金 ${p.method==='card'?'カード':'現金'}${p.memo?' / '+esc(p.memo):''}</td><td class="right">-${yen(p.amount)}</td></tr>`).join(''),baseDue=Math.round((+c.subtotal||0)+(+c.tax||0)+(+c.service||0)),remainAmt=Math.max(0,baseDue-prepayBaseTotal(t));return `<table><tbody>${phaseHtml}${totalRows.map(r=>`<tr><td>${r[0]}</td><td class="right">${yen(r[1])}</td></tr>`).join('')}<tr><th>合計</th><th class="right">${yen(c.total)}</th></tr>${prepayRows}${prepays.length?`<tr><th>残額</th><th class="right">${yen(remainAmt)}</th></tr>`:''}</tbody></table>`;};
 
   (function extensionPhaseSelfTest(){
     let t={items:[
@@ -5207,7 +5265,7 @@ async function saveWeeklyA4(button){
   window.renderTables=function(){
     oldRenderTables();const t=(state.tables||[]).find(x=>x.id===active)||(state.tables||[])[0],panel=document.getElementById('tablePanel');if(!t||!panel||t.status!=='busy')return;
     if(!panel.querySelector('.guest-join-action')){const wrap=document.createElement('div');wrap.className='guest-join-action';wrap.style.marginTop='10px';wrap.innerHTML=`<button class="btn ok" style="width:100%;padding:13px" onclick="openGuestJoin('${t.id}')">途中合流</button><div class="muted" style="font-size:11px;margin-top:4px">あとから来たお客様はこちら。過去セットは変更しません。</div>`;const timeBtn=[...panel.querySelectorAll('button')].find(b=>b.textContent.trim()==='時間を修正');if(timeBtn)timeBtn.insertAdjacentElement('afterend',wrap);else panel.prepend(wrap)}
-    const lab=[...panel.querySelectorAll('label')].find(x=>x.textContent.trim()==='人数');if(lab){lab.textContent='現在人数（訂正）';const box=lab.parentElement;if(box&&!box.querySelector('.guest-correct-note')){const note=document.createElement('div');note.className='muted guest-correct-note';note.style.fontSize='11px';note.style.marginTop='4px';note.textContent='入力ミスの訂正用。途中参加は「途中合流」';box.appendChild(note)}}
+    const lab=[...panel.querySelectorAll('label')].find(x=>x.textContent.trim()==='人数');if(lab){lab.textContent='入卓・合流人数（訂正）';const box=lab.parentElement;if(box&&!box.querySelector('.guest-correct-note')){const note=document.createElement('div');note.className='muted guest-correct-note';note.style.fontSize='11px';note.style.marginTop='4px';note.textContent='ここを変えると初回料金も変わります。延長人数は「延長」で変更してください。';box.appendChild(note)}}
   };
   const oldRender=window.render;
   window.render=function(){(state.tables||[]).forEach(ensureJoinModel);return oldRender()};
