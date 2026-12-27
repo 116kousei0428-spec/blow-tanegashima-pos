@@ -3539,48 +3539,50 @@ function styleA4LandscapeClone(clone,id){
     x.style.gap='4px';
   });
 }
-// 締め票は表示済みの値をそのまま描画する。通信や営業データの再計算は不要。
-function closingSheetPng(source){
-  const lines=[];
-  for(const part of source.firstElementChild.children){
-    const title=part.querySelector('h2');
-    if(title) lines.push([100,[title.textContent],true]);
-    else if(part.classList.contains('section')) lines.push([70,[part.textContent],true]);
-    else if(part.querySelector('table')){
-      for(const row of part.querySelector('table').rows){
-        lines.push([62,Array.from(row.cells,c=>c.textContent.trim()),!!row.querySelector('th')]);
+// 通信できない場合も、通常保存用の同じ表とスタイルを描画する。
+async function captureClosingLocally(stage,scale){
+  const width=stage.offsetWidth,height=stage.offsetHeight;
+  if(!width||!height)throw Error('締め票の表示サイズを取得できませんでした。');
+  const copy=stage.cloneNode(true);
+  const nodes=[stage,...stage.querySelectorAll('*')];
+  [copy,...copy.querySelectorAll('*')].forEach((el,i)=>{
+    const css=getComputedStyle(nodes[i]);
+    for(const prop of css){
+      if(/^(display|box-sizing|position|width|height|min-width|max-width|min-height|max-height|margin-.+|padding-.+|border-.+|background-color|background-image|color|font-.+|line-height|letter-spacing|text-align|vertical-align|white-space|word-break|overflow-wrap|flex-.+|grid-.+|align-.+|justify-.+|row-gap|column-gap|table-layout|box-shadow)$/.test(prop)){
+        el.style.setProperty(prop,css.getPropertyValue(prop));
       }
-    }else if(part.matches('.grid4,.summary')){
-      const items=Array.from(part.children,c=>Array.from(c.children,n=>n.textContent).join('   '));
-      while(items.length) lines.push([78,items.splice(0,4),false]);
-    }else if(part.textContent.trim()) throw Error('未対応の締め票形式です。印刷からPDF保存してください。');
-  }
-  if(lines.length<2) throw Error('先に締め票を作成してください。');
-  const out=document.createElement('canvas');
-  out.width=3508; out.height=2480;
-  const ctx=out.getContext('2d');
-  ctx.fillStyle='#fff'; ctx.fillRect(0,0,out.width,out.height);
-  const scale=Math.min(1,2340/lines.reduce((n,[h])=>n+h,0));
-  ctx.textAlign='center'; ctx.textBaseline='middle';
-  let y=70;
-  for(const [height,values,bold] of lines){
-    const h=height*scale,w=3368/values.length;
-    ctx.font=(bold?'bold ':'')+Math.min(height===100?48:32,h*.62)+'px sans-serif';
-    values.forEach((value,i)=>{
-      const x=70+i*w;
-      ctx.fillStyle=bold?'#dce7f3':'#fff'; ctx.fillRect(x,y,w,h);
-      ctx.strokeStyle='#798da4'; ctx.strokeRect(x,y,w,h);
-      ctx.fillStyle='#102236'; ctx.fillText(value,x+w/2,y+h/2,w-12);
-    });
-    y+=h;
-  }
-  return new Promise((resolve,reject)=>out.toBlob(b=>b?resolve(b):reject(Error('PNG作成失敗')),'image/png'));
+    }
+  });
+  Object.assign(copy.style,{position:'relative',left:'0px',top:'0px',zIndex:'auto',margin:'0'});
+  const xml=new XMLSerializer().serializeToString(copy);
+  const svg='<svg xmlns="http://www.w3.org/2000/svg" width="'+Math.round(width*scale)+'" height="'+Math.round(height*scale)+'" viewBox="0 0 '+width+' '+height+'"><foreignObject width="100%" height="100%">'+xml+'</foreignObject></svg>';
+  const img=new Image();
+  await new Promise((resolve,reject)=>{
+    img.onload=resolve;
+    img.onerror=()=>reject(Error('締め票画像を作成できません。締め票印刷からPDF保存してください。'));
+    img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);
+  });
+  return img;
+}
+async function captureReport(stage,options,id){
+  const render=async()=>{
+    const capture=await loadHtml2Canvas();
+    return capture(stage,options);
+  };
+  if(id!=='closingArea')return render();
+  let timer;
+  try{
+    return await Promise.race([render(),new Promise((_,reject)=>{
+      timer=setTimeout(()=>reject(Error('締め票の画像化がタイムアウトしました')),8000);
+    })]);
+  }catch(e){
+    console.warn('締め票を端末内で描画します',e);
+    return captureClosingLocally(stage,options.scale);
+  }finally{clearTimeout(timer)}
 }
 async function buildA4LandscapePng(id){
   const source=document.getElementById(id);
   if(!source) throw new Error('保存対象が見つかりません。先に表を表示してください。');
-  if(id==='closingArea') return closingSheetPng(source);
-  const html2canvas=await loadHtml2Canvas();
   const clone=source.cloneNode(true);
   styleA4LandscapeClone(clone,id);
   const stage=document.createElement('div');
@@ -3599,7 +3601,7 @@ async function buildA4LandscapePng(id){
   try{
     await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
     const captureScale=isMobileLike()?1.25:1.7;
-    const raw=await html2canvas(stage,{
+    const raw=await captureReport(stage,{
       backgroundColor:'#ffffff',
       scale:captureScale,
       useCORS:true,
@@ -3609,7 +3611,7 @@ async function buildA4LandscapePng(id){
       windowHeight:Math.max(900,stage.scrollHeight+40),
       scrollX:0,
       scrollY:0
-    });
+    },id);
     const out=document.createElement('canvas');
     out.width=3508;
     out.height=2480;
