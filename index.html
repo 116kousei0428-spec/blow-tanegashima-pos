@@ -4483,41 +4483,49 @@ console.assert(typeof saveManualClosingSheet==='function','締め票入力保存
 <!-- beta56: reverted POS operation layer to beta51 stable. Realtime sync removed from operation hooks to protect table/order functions. -->
 
 <script>
-function weeklyZip(files){
-  // PNGは圧縮済みなのでZIPの無圧縮形式で格納する。
-  const table=Array.from({length:256},(_,v)=>{
-    for(let k=0;k<8;k++)v=(v>>>1)^((v&1)?0xedb88320:0);
-    return v;
+function offerWeeklyImages(status,files){
+  const links=files.map(({name,image})=>{
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(image);a.download=name;a.textContent=name;
+    a.style.cssText='display:block;padding:8px;overflow-wrap:anywhere';
+    return a;
   });
-  const parts=[],directory=[],now=new Date();
-  let offset=0,size=0;
-  const u16=n=>[n&255,(n>>>8)&255],u32=n=>[...u16(n),...u16(n>>>16)];
-  for(const {name,data} of files){
-    const label=new TextEncoder().encode(name);
-    let crc=-1;
-    for(const b of data)crc=(crc>>>8)^table[(crc^b)&255];
-    const common=[...u16(20),...u16(2048),0,0,...u16(now.getHours()*2048+now.getMinutes()*32+(now.getSeconds()>>1)),
-      ...u16((now.getFullYear()-1980)*512+(now.getMonth()+1)*32+now.getDate()),...u32(~crc),
-      ...u32(data.length),...u32(data.length),...u16(label.length),0,0];
-    const header=new Uint8Array([80,75,3,4,...common,...label]);
-    const entry=new Uint8Array([80,75,1,2,20,0,...common,0,0,0,0,0,0,0,0,0,0,...u32(offset),...label]);
-    parts.push(header,data);directory.push(entry);
-    offset+=header.length+data.length;size+=entry.length;
-  }
-  if(offset+size>=4294967296||files.length>=65535)throw Error('人数を分けて保存してください');
-  return new Blob([...parts,...directory,new Uint8Array([80,75,5,6,0,0,0,0,...u16(files.length),...u16(files.length),...u32(size),...u32(offset),0,0])],{type:'application/zip'});
+  status.closest('dialog').addEventListener('close',()=>setTimeout(()=>links.forEach(a=>URL.revokeObjectURL(a.href)),60000),{once:true});
+  const msg=document.createElement('span');
+  msg.textContent=files.length+'枚の画像を作成しました。';
+  status.replaceChildren(msg);
+  const action=(title,run)=>{
+    const b=document.createElement('button');b.className='btn blue';b.textContent=title;b.onclick=run;status.append(b);return b;
+  };
+  let share;
+  try{
+    const payload={files:files.map(f=>new File([f.image],f.name,{type:'image/png'}))};
+    if(navigator.share&&navigator.canShare?.(payload)){
+      share=action('画像をまとめて共有・保存',async()=>{
+        try{await navigator.share(payload)}
+        catch(e){if(e.name!=='AbortError')msg.textContent='共有できませんでした。下の画像から保存してください。'}
+      });
+    }
+  }catch(e){}
+  const download=()=>{for(const a of links)a.click()};
+  action('全画像をダウンロード',download);
+  status.append(...links);
+  if(!isMobileLike()||!share)download();
+  else if(navigator.userActivation?.isActive)share.click();
+  status.scrollIntoView({block:'nearest'});
 }
 function openWeeklyBatch(dateId){
   const base=document.getElementById(dateId)?.value||state.businessDate;
   const days=weekDates(base),period=days[0]+'〜'+days[6];
   const dialog=document.createElement('dialog');
   dialog.style.cssText='width:min(520px,94vw);max-height:90vh;border:0;border-radius:16px;padding:18px;color:#17243b';
-  dialog.innerHTML='<div class="row"><h3>週間表一括保存</h3><button class="btn out small" data-close>閉じる</button></div><p>'+period+' ・ A4横 PNG / ZIP</p><div class="row"><button class="btn out small" data-mode="work">出勤者のみ</button><button class="btn out small" data-mode="all">全員選択</button><button class="btn out small" data-mode="none">選択解除</button></div><div data-list style="max-height:42vh;overflow:auto;margin:12px 0"></div><p role="status"></p><button class="btn blue" style="width:100%" data-save></button>';
+  dialog.innerHTML='<div class="row"><h3>週間表一括保存</h3><button class="btn out small" data-close>閉じる</button></div><p>'+period+' ・ A4横画像（1人1枚）</p><div class="row"><button class="btn out small" data-mode="work">出勤者のみ</button><button class="btn out small" data-mode="all">全員選択</button><button class="btn out small" data-mode="none">選択解除</button></div><div data-list style="max-height:42vh;overflow:auto;margin:12px 0"></div><p role="status"></p><button class="btn blue" style="width:100%" data-save></button>';
   document.body.appendChild(dialog);
   const q=x=>dialog.querySelector(x),saveBtn=q('[data-save]'),status=q('[role=status]');
   let busy=false;
   const entries=state.casts.map(c=>({id:c.id,name:c.name,worked:weeklyCastHasAttendance(c,days)})).sort((a,b)=>Number(b.worked)-Number(a.worked));
   function update(){
+    status.replaceChildren();
     const n=entries.filter(e=>e.box.checked).length;
     saveBtn.textContent='選択した'+n+'名の週間表を一括保存';
     saveBtn.disabled=!n;
@@ -4552,13 +4560,9 @@ function openWeeklyBatch(dateId){
       for(const sheet of sheets){
         status.textContent='作成中 '+(files.length+1)+' / '+sheets.length;
         const image=await buildA4LandscapePng('weeklyPrintArea',sheet.source);
-        files.push({name:sheet.name,data:new Uint8Array(await image.arrayBuffer())});
+        files.push({name:sheet.name,image});
       }
-      const url=URL.createObjectURL(weeklyZip(files));
-      const link=document.createElement('a');link.href=url;link.download='週間表_'+period+'.zip';
-      link.textContent='ダウンロードが始まらない場合はこちら';
-      status.replaceChildren(files.length+'名分を作成しました。',link);link.click();
-      dialog.addEventListener('close',()=>setTimeout(()=>URL.revokeObjectURL(url),30000),{once:true});
+      offerWeeklyImages(status,files);
     }catch(err){status.textContent='一括保存できませんでした。'+err.message}
     finally{busy=__blow2ndScreenshotLock=false;dialog.querySelectorAll('button,input').forEach(el=>el.disabled=false);update()}
   };
